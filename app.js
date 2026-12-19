@@ -179,6 +179,7 @@ function renderPlay() {
       <button class="link-btn" data-act="link"><span class="dot"></span>Anzeige</button></header>
     <div id="scores"></div>
     <div id="turnbar" class="turnbar"></div>
+    <div id="voicebar"></div>
     <div id="input"></div>
     <div class="actions">
       <button data-act="undo">↶ Zurück</button>
@@ -186,6 +187,7 @@ function renderPlay() {
     </div>
     <div id="overlay"></div>`;
   renderInput();
+  renderVoice();
   updatePlay();
   requestWakeLock();
 }
@@ -218,6 +220,75 @@ function renderInput() {
       <div class="nums">${Array.from({ length: 20 }, (_, i) => `<button data-act="num" data-v="${i + 1}">${i + 1}</button>`).join('')}
         <button data-act="num" data-v="25" class="bull">${pendingMult === 2 ? 'Bull' : '25'}</button></div>
     </div>`;
+}
+
+// ================= Spracheingabe =================
+let rec = null, listening = false;
+const MIC = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+
+function renderVoice(msg, kind) {
+  const el = $('#voicebar');
+  if (!el || !SpeechRec) return;
+  el.innerHTML = `<button class="mic ${listening ? 'on' : ''}" data-act="voice">${MIC}<span>${listening ? 'Ich höre zu … (tippen zum Stoppen)' : 'Sprechen'}</span></button>
+    ${msg ? `<div class="voice-msg ${kind || ''}">${esc(msg)}</div>` : ''}`;
+}
+
+function toggleVoice() {
+  if (listening && rec) { rec.stop(); return; }
+  if (!game || compute(game).winner !== null) return;
+  rec = new SpeechRec();
+  rec.lang = 'de-DE';
+  rec.interimResults = true;
+  rec.maxAlternatives = 3;
+  rec.continuous = false;
+  let handled = false, lastText = '';
+  rec.onstart = () => { listening = true; renderVoice('Sag z. B. „Triple zwanzig, zwanzig, Doppel fünf“'); };
+  rec.onresult = e => {
+    const res = e.results[e.results.length - 1];
+    lastText = res[0].transcript;
+    if (!res.isFinal) { renderVoice(`„${lastText}“`); return; }
+    handled = true;
+    let best = null;
+    for (let i = 0; i < res.length; i++) {
+      const p = parseSpeech(res[i].transcript);
+      if (p.darts.length || p.undo) { best = p; break; }
+    }
+    applyVoice(best, lastText);
+  };
+  rec.onerror = e => {
+    handled = true;
+    listening = false;
+    const msg = e.error === 'not-allowed' || e.error === 'service-not-allowed'
+      ? 'Mikrofon nicht erlaubt. Bitte in Safari erlauben und die Diktierfunktion einschalten.'
+      : e.error === 'no-speech' ? 'Nichts gehört, tipp nochmal auf Sprechen.' : 'Spracheingabe fehlgeschlagen (' + e.error + ').';
+    renderVoice(msg, 'err');
+  };
+  rec.onend = () => {
+    listening = false;
+    if (!handled) {
+      if (lastText) applyVoice(parseSpeech(lastText).darts.length ? parseSpeech(lastText) : null, lastText);
+      else renderVoice('Nichts gehört, tipp nochmal auf Sprechen.', 'err');
+    } else if (!$('#voicebar .voice-msg')) renderVoice();
+    else { const b = $('#voicebar .mic'); if (b) { b.classList.remove('on'); b.querySelector('span').textContent = 'Sprechen'; } }
+  };
+  try { rec.start(); } catch { renderVoice('Spracheingabe konnte nicht starten.', 'err'); }
+}
+
+function applyVoice(p, raw) {
+  if (!p) { renderVoice(`Nicht verstanden: „${raw}“`, 'err'); return; }
+  for (let i = 0; i < p.undo; i++) actions.undo();
+  const startPlayer = compute(game).current;
+  const added = [];
+  for (const d of p.darts) {
+    const st = compute(game);
+    if (st.winner !== null || (added.length && st.current !== startPlayer)) break;
+    addDart(d);
+    added.push(dartLabel(d));
+  }
+  const skipped = p.darts.length - added.length;
+  let msg = added.length ? 'Eingetragen: ' + added.join(' · ') : 'Zurückgenommen';
+  if (skipped > 0) msg += ` (${skipped} zu viel, ignoriert)`;
+  renderVoice(msg, 'ok');
 }
 
 // ================= Anzeige (iPad / MacBook / Fernseher) =================
@@ -429,6 +500,7 @@ const actions = {
   rematch: () => startGame(game.cfg),
   undo: () => { if (game && game.darts.length) { game.darts.pop(); saveGame(); updatePlay(); } },
   miss: () => addDart({ s: 0, m: 0 }),
+  voice: toggleVoice,
   mult: b => { const v = +b.dataset.v; pendingMult = pendingMult === v ? 1 : v; renderInput(); },
   num: b => {
     const s = +b.dataset.v;

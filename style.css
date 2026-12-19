@@ -111,6 +111,18 @@ h1 { font-size: 34px; margin: 14px 0 4px; letter-spacing: -.01em; }
 .flash.bust { background: var(--accent-soft); color: #a8432a; }
 .flash.leg { background: #f7e7bd; color: #7a5a12; }
 
+/* ---------- Spracheingabe ---------- */
+.mic {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%;
+  padding: 13px; border-radius: 14px; background: var(--accent); color: #fff; font-weight: 800; font-size: 17px;
+  box-shadow: 0 3px 0 var(--accent-dark); margin-bottom: 8px;
+}
+.mic.on { background: #c4513a; animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { box-shadow: 0 3px 0 var(--accent-dark), 0 0 0 6px rgba(217,115,78,.25); } }
+.voice-msg { font-size: 14px; padding: 6px 10px; border-radius: 10px; background: var(--card); border: 1.5px solid var(--line); margin-bottom: 8px; color: var(--muted); }
+.voice-msg.ok { background: var(--sage-soft); border-color: var(--sage); color: #3f6b4d; font-weight: 700; }
+.voice-msg.err { background: var(--accent-soft); border-color: var(--accent); color: #a8432a; }
+
 /* ---------- Eingabe: Tasten ---------- */
 .keypad .mods { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
 .keypad .mods button { padding: 12px; border-radius: 14px; background: var(--card); border: 1.5px solid var(--line); font-weight: 800; }
