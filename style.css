@@ -120,6 +120,11 @@ h1 { font-size: 34px; margin: 14px 0 4px; letter-spacing: -.01em; }
 }
 .mic.on { background: #c4513a; animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { box-shadow: 0 3px 0 var(--accent-dark), 0 0 0 6px rgba(217,115,78,.25); } }
+.dictate {
+  width: 100%; font: inherit; font-size: 16px; padding: 11px 12px; border-radius: 14px; margin-bottom: 8px;
+  border: 1.5px solid var(--line); background: #fff; color: var(--ink);
+}
+.voice-msg[hidden] { display: none; }
 .voice-msg { font-size: 14px; padding: 6px 10px; border-radius: 10px; background: var(--card); border: 1.5px solid var(--line); margin-bottom: 8px; color: var(--muted); }
 .voice-msg.ok { background: var(--sage-soft); border-color: var(--sage); color: #3f6b4d; font-weight: 700; }
 .voice-msg.err { background: var(--accent-soft); border-color: var(--accent); color: #a8432a; }

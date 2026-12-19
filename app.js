@@ -14,7 +14,7 @@ let view = 'home';
 let pendingMult = 1;
 let setupCfg = LS.get('lastCfg', { type: 'x01', start: 501, players: ['Spieler 1'], doubleOut: true, legs: 1 });
 
-const APP_VERSION = 'Version 5 · Spracheingabe';
+const APP_VERSION = 'Version 6 · Spracheingabe';
 const PEER_PREFIX = 'dartzaehler-v1-';
 const ICON = `<svg viewBox="-50 -50 100 100"><circle r="48" fill="#3b302b"/><circle r="40" fill="#efe3cf"/><circle r="30" fill="#d0674a"/><circle r="22" fill="#efe3cf"/><circle r="12" fill="#6f9c7d"/><circle r="5" fill="#d0674a"/></svg>`;
 
@@ -189,7 +189,7 @@ function renderPlay() {
     </div>
     <div id="overlay"></div>`;
   renderInput();
-  renderVoice();
+  $('#voicebar').innerHTML = voiceBarHtml();
   updatePlay();
   requestWakeLock();
 }
@@ -229,103 +229,120 @@ let rec = null, listening = false;
 const MIC = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 
 function renderVoice(msg, kind) {
-  const el = $('#voicebar');
-  if (!el || !SpeechRec) return;
-  el.innerHTML = `<button class="mic ${listening ? 'on' : ''}" data-act="voice">${MIC}<span>${listening ? 'Ich höre zu … (tippen zum Stoppen)' : 'Sprechen'}</span></button>
-    ${msg ? `<div class="voice-msg ${kind || ''}">${esc(msg)}</div>` : ''}`;
-}
-
-// Safari auf dem iPhone verträgt nur eine Spracherkennung gleichzeitig. Darum gibt es genau
-// eine Instanz, die nach jedem Ergebnis sofort beendet wird. Ein neuer Start wartet, bis die
-// alte Sitzung wirklich zu Ende ist. Bricht Safari trotzdem ab („aborted“), wird einmal neu gestartet.
-let recBusy = false, wantStart = false, session = null;
-const HANG_MSG = 'Kurz hängen geblieben, bitte nochmal auf Sprechen tippen.';
-
-function getRec() {
-  if (rec) return rec;
-  rec = new SpeechRec();
-  rec.lang = 'de-DE';
-  rec.interimResults = true;
-  rec.maxAlternatives = 3;
-  rec.continuous = false;
-  rec.onstart = () => {
-    recBusy = true;
-    listening = true;
-    renderVoice('Sag z. B. „Triple zwanzig, zwanzig, Doppel fünf“');
-  };
-  rec.onresult = e => {
-    const ses = session;
-    if (!ses || ses.handled) return;
-    const res = e.results[e.results.length - 1];
-    ses.lastText = res[0].transcript;
-    if (!res.isFinal) { renderVoice(`„${ses.lastText}“`); return; }
-    ses.handled = true;
-    try { rec.stop(); } catch { /* schon beendet */ }
-    let best = null;
-    for (let i = 0; i < res.length; i++) {
-      const p = parseSpeech(res[i].transcript);
-      if (p.darts.length || p.undo) { best = p; break; }
-    }
-    applyVoice(best, ses.lastText);
-  };
-  rec.onerror = e => {
-    const ses = session;
-    if (!ses || ses.handled) return;
-    if (e.error === 'aborted' && !ses.userStopped && !ses.isRetry) { ses.retry = true; return; }
-    ses.handled = true;
-    listening = false;
-    if (e.error === 'aborted' && ses.userStopped) { renderVoice(); return; }
-    let msg;
-    if (e.error === 'aborted' || (ses.isRetry && e.error === 'not-allowed')) msg = HANG_MSG;
-    else if (e.error === 'not-allowed' || e.error === 'service-not-allowed') msg = 'Mikrofon nicht erlaubt. Bitte in Safari erlauben und die Diktierfunktion einschalten.';
-    else if (e.error === 'no-speech') msg = 'Nichts gehört, tipp nochmal auf Sprechen.';
-    else msg = 'Spracheingabe fehlgeschlagen (' + e.error + ').';
-    renderVoice(msg, 'err');
-  };
-  rec.onend = () => {
-    recBusy = false;
-    listening = false;
-    const ses = session;
-    if (ses && ses.retry) { ses.retry = false; setTimeout(() => startRec(true), 300); return; }
-    if (wantStart) { wantStart = false; setTimeout(() => startRec(true), 250); return; }
-    if (ses && !ses.handled) {
-      ses.handled = true;
-      const p = ses.lastText ? parseSpeech(ses.lastText) : null;
-      if (ses.lastText) applyVoice(p.darts.length || p.undo ? p : null, ses.lastText);
-      else renderVoice('Nichts gehört, tipp nochmal auf Sprechen.', 'err');
-      return;
-    }
-    const b = $('#voicebar .mic');
-    if (b) { b.classList.remove('on'); b.querySelector('span').textContent = 'Sprechen'; }
-  };
-  return rec;
-}
-
-function startRec(isRetry) {
-  session = { handled: false, lastText: '', userStopped: false, isRetry: !!isRetry, retry: false };
-  try {
-    getRec().start();
-  } catch {
-    // Die alte Sitzung läuft noch: beenden und danach neu starten
-    if (isRetry) { renderVoice(HANG_MSG, 'err'); return; }
-    wantStart = true;
-    try { rec.abort(); } catch { /* egal */ }
+  const btn = $('#micbtn'), box = $('#voicemsg');
+  if (btn) {
+    btn.classList.toggle('on', listening);
+    btn.querySelector('span').textContent = listening ? 'Ich höre zu … (tippen zum Stoppen)' : 'Sprechen';
+  }
+  if (box && msg !== undefined) {
+    box.className = 'voice-msg ' + (kind || '');
+    box.textContent = msg || '';
+    box.hidden = !msg;
   }
 }
 
+function voiceBarHtml() {
+  return `${SpeechRec ? `<button class="mic" id="micbtn" data-act="voice">${MIC}<span>Sprechen</span></button>` : ''}
+    <input id="dictate" class="dictate" placeholder="Oder diktieren/tippen: z. B. T20 20 D5" enterkeyhint="done"
+      autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+    <div id="voicemsg" class="voice-msg" hidden></div>`;
+}
+
+// Safari auf dem iPhone verträgt nur eine Spracherkennung gleichzeitig. Darum bekommt jede
+// Ansage eine frische Erkennung, und die alte wird sofort komplett freigegeben (abort).
+// Ein Wächter bricht ab, wenn Safari nicht reagiert.
+let session = null, watchdog = null;
+const HANG_MSG = 'Keine Reaktion. Tipp nochmal auf Sprechen oder nutze das Diktat-Feld (Mikrofon auf der Tastatur).';
+
+function releaseRec(r) {
+  clearTimeout(watchdog);
+  listening = false;
+  if (rec === r) rec = null;
+  try { r.abort(); } catch { /* schon beendet */ }
+}
+
+function armWatchdog(r, ses) {
+  clearTimeout(watchdog);
+  watchdog = setTimeout(() => {
+    if (rec !== r || ses.handled) return;
+    ses.handled = true;
+    if (ses.lastText) { const p = parseSpeech(ses.lastText); releaseRec(r); applyVoice(p.darts.length || p.undo ? p : null, ses.lastText); }
+    else { releaseRec(r); renderVoice(HANG_MSG, 'err'); }
+  }, 9000);
+}
+
 function toggleVoice() {
-  if (listening) {
+  if (listening && rec) {
     if (session) session.userStopped = true;
     try { rec.stop(); } catch { /* schon beendet */ }
     return;
   }
   if (!game || compute(game).winner !== null) return;
-  if (recBusy) {
-    wantStart = true;
-    try { rec.abort(); } catch { /* egal */ }
-    return;
-  }
-  startRec(false);
+  if (rec) releaseRec(rec);
+
+  const r = rec = new SpeechRec();
+  r.lang = 'de-DE';
+  r.interimResults = true;
+  r.maxAlternatives = 3;
+  r.continuous = false;
+  const ses = session = { handled: false, lastText: '', userStopped: false };
+  const mine = () => rec === r && session === ses && !ses.handled;
+
+  r.onstart = () => {
+    if (!mine()) return;
+    listening = true;
+    renderVoice('Sag z. B. „Triple zwanzig, zwanzig, Doppel fünf“', '');
+  };
+  r.onresult = e => {
+    if (!mine()) return;
+    const res = e.results[e.results.length - 1];
+    ses.lastText = res[0].transcript;
+    armWatchdog(r, ses);
+    if (!res.isFinal) { renderVoice(`„${ses.lastText}“`, ''); return; }
+    ses.handled = true;
+    let best = null;
+    for (let i = 0; i < res.length; i++) {
+      const p = parseSpeech(res[i].transcript);
+      if (p.darts.length || p.undo) { best = p; break; }
+    }
+    releaseRec(r);
+    applyVoice(best, ses.lastText);
+  };
+  r.onerror = e => {
+    if (!mine()) return;
+    ses.handled = true;
+    releaseRec(r);
+    let msg;
+    if (e.error === 'aborted') msg = ses.userStopped ? '' : HANG_MSG;
+    else if (e.error === 'not-allowed' || e.error === 'service-not-allowed') msg = 'Mikrofon nicht erlaubt. Bitte in Safari erlauben und die Diktierfunktion einschalten.';
+    else if (e.error === 'no-speech') msg = 'Nichts gehört, tipp nochmal auf Sprechen.';
+    else msg = 'Spracheingabe fehlgeschlagen (' + e.error + ').';
+    renderVoice(msg, 'err');
+  };
+  r.onend = () => {
+    if (!mine()) { if (rec === r) { rec = null; listening = false; renderVoice(); } return; }
+    ses.handled = true;
+    releaseRec(r);
+    if (ses.lastText) {
+      const p = parseSpeech(ses.lastText);
+      applyVoice(p.darts.length || p.undo ? p : null, ses.lastText);
+    } else renderVoice(ses.userStopped ? '' : 'Nichts gehört, tipp nochmal auf Sprechen.', 'err');
+  };
+
+  armWatchdog(r, ses);
+  try { r.start(); } catch { releaseRec(r); renderVoice(HANG_MSG, 'err'); }
+}
+
+// ---------- Diktat-Feld: nutzt das Mikrofon der iPhone-Tastatur ----------
+let dictTimer = null;
+function submitDictation() {
+  clearTimeout(dictTimer);
+  const el = $('#dictate');
+  if (!el || !el.value.trim()) return;
+  const text = el.value;
+  const p = parseSpeech(text);
+  el.value = '';
+  applyVoice(p.darts.length || p.undo ? p : null, text);
 }
 
 function applyVoice(p, raw) {
@@ -579,7 +596,14 @@ app.addEventListener('input', e => {
   if (e.target.matches('.prow input')) setupCfg.players[+e.target.dataset.i] = e.target.value;
   if (e.target.id === 'codeInput') e.target.value = e.target.value.toUpperCase();
 });
+app.addEventListener('input', e => {
+  if (e.target.id === 'dictate') {
+    clearTimeout(dictTimer);
+    dictTimer = setTimeout(submitDictation, 2000); // nach 2 Sekunden Pause automatisch eintragen
+  }
+});
 app.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.id === 'dictate') { e.preventDefault(); submitDictation(); }
   if (e.key === 'Enter' && e.target.id === 'codeInput') actions.dolink();
 });
 
