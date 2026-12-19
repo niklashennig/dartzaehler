@@ -209,3 +209,25 @@ h1 { font-size: 34px; margin: 14px 0 4px; letter-spacing: -.01em; }
 .code { font-size: clamp(40px, 6vw, 110px); font-weight: 800; letter-spacing: .25em; color: #f2a481; margin-left: .25em; }
 .modal .code { color: var(--accent); }
 .status { font-size: 15px; }
+
+/* ---------- Kamera ---------- */
+.bar-right { display: flex; gap: 6px; }
+.screen.camera { max-width: 900px; color: #f6efe6; }
+.camera .bar h2 { color: #f6efe6; }
+.camera .icon, .camera .link-btn { background: #362b26; border-color: #46382f; color: #f6efe6; }
+.cam-wrap { position: relative; width: 100%; border-radius: 16px; overflow: hidden; background: #000; }
+#camvideo { display: block; width: 100%; height: auto; min-height: 200px; }
+#camcanvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.cam-loupe {
+  position: absolute; top: 8px; width: 120px; height: 120px; border-radius: 50%;
+  border: 3px solid #fff; box-shadow: 0 6px 18px rgba(0,0,0,.5); display: none; pointer-events: none; background: #000;
+}
+.cam-loupe.show { display: block; }
+.cam-info { margin-top: 10px; }
+.cam-step { background: #362b26; border: 1.5px solid #46382f; border-radius: 14px; padding: 10px 12px; font-size: 15px; line-height: 1.4; }
+.cam-step small { display: block; color: #bfae9f; margin-top: 4px; font-size: 13px; }
+.cam-hit { margin-top: 8px; text-align: center; font-size: 34px; font-weight: 800; color: #d6ead9; background: #34463a; border: 1.5px solid var(--sage); border-radius: 14px; padding: 6px; }
+.cam-score { margin-top: 10px; }
+.camera .pcard { background: #362b26; border-color: #46382f; }
+.camera .pcard.active { background: #4a3028; border-color: var(--accent); box-shadow: none; }
+.camera .pmeta { color: #bfae9f; }

@@ -14,7 +14,7 @@ let view = 'home';
 let pendingMult = 1;
 let setupCfg = LS.get('lastCfg', { type: 'x01', start: 501, players: ['Spieler 1'], doubleOut: true, legs: 1 });
 
-const APP_VERSION = 'Version 7 · Zuhören';
+const APP_VERSION = 'Version 8 · Kamera (Test)';
 const PEER_PREFIX = 'dartzaehler-v1-';
 const ICON = `<svg viewBox="-50 -50 100 100"><circle r="48" fill="#3b302b"/><circle r="40" fill="#efe3cf"/><circle r="30" fill="#d0674a"/><circle r="22" fill="#efe3cf"/><circle r="12" fill="#6f9c7d"/><circle r="5" fill="#d0674a"/></svg>`;
 
@@ -178,7 +178,8 @@ function renderPlay() {
   app.className = 'screen play';
   app.innerHTML = `
     <header class="bar"><button class="icon" data-act="home">‹</button><h2 id="title"></h2>
-      <button class="link-btn" data-act="link"><span class="dot"></span>Anzeige</button></header>
+      <div class="bar-right"><button class="link-btn" data-act="camera">Kamera</button>
+      <button class="link-btn" data-act="link"><span class="dot"></span>Anzeige</button></div></header>
     <div id="scores"></div>
     <div id="turnbar" class="turnbar"></div>
     <div id="voicebar"></div>
@@ -652,6 +653,7 @@ function setBodyMode() { document.body.classList.toggle('dark', view === 'displa
 // ================= Klicks =================
 const actions = {
   home: () => {
+    if (view === 'camera') camStop();
     if (view === 'display') { net.stop(); if (dispListen) toggleDisplayListen(); }
     LS.set('autoLoop', false);
     showDispQr = false;
@@ -671,6 +673,9 @@ const actions = {
   miss: () => addDart({ s: 0, m: 0 }),
   voice: () => { autoStartAttempt = false; if (autoListen) LS.set('autoLoop', !listening); toggleVoice(); },
   displisten: toggleDisplayListen,
+  camera: () => renderCamera(),
+  camback: () => { camStop(); renderPlay(); },
+  camrecal: () => { cam.points = []; cam.test = null; LS.set('camCal', null); camUpdateH(); camDraw(); },
   autolisten: toggleAutoListen,
   mult: b => { const v = +b.dataset.v; pendingMult = pendingMult === v ? 1 : v; renderInput(); },
   num: b => {

@@ -172,3 +172,58 @@ function checkoutHint(rest, dartsLeft, doubleOut) {
   coCache[key] = best;
   return best;
 }
+
+// ---------- Geometrie der Scheibe (Maße in mm vom Mittelpunkt) ----------
+const R = { bi: 6.35, bo: 15.9, ti: 99, to: 107, di: 162, do: 170 };
+
+// Welches Feld liegt an dieser Stelle? null = weit außerhalb, Miss = neben dem Doppelring
+function hitAt(x, y) {
+  const r = Math.hypot(x, y);
+  if (r > 260) return null;
+  if (r > R.do) return { s: 0, m: 0 };
+  if (r <= R.bi) return { s: 25, m: 2 };
+  if (r <= R.bo) return { s: 25, m: 1 };
+  const a = (Math.atan2(x, -y) * 180 / Math.PI + 9 + 360) % 360;
+  const s = BOARD_ORDER[Math.floor(a / 18) % 20];
+  const m = r >= R.di ? 2 : (r >= R.ti && r <= R.to) ? 3 : 1;
+  return { s, m };
+}
+
+// ---------- Perspektive (Homographie) ----------
+// Rechnet zwischen Scheibenkoordinaten (mm) und Bildkoordinaten um.
+function solveHomography(src, dst) {
+  const A = [], b = [];
+  for (let i = 0; i < 4; i++) {
+    const { x, y } = src[i], { x: u, y: v } = dst[i];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+  }
+  // Gauß-Verfahren
+  const n = 8;
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
+    if (Math.abs(A[c][c]) < 1e-12) return null;
+    for (let r = 0; r < n; r++) {
+      if (r === c) continue;
+      const f = A[r][c] / A[c][c];
+      for (let k = c; k < n; k++) A[r][k] -= f * A[c][k];
+      b[r] -= f * b[c];
+    }
+  }
+  return [...b.map((v, i) => v / A[i][i]), 1];
+}
+
+function applyH(H, x, y) {
+  const w = H[6] * x + H[7] * y + H[8];
+  return { x: (H[0] * x + H[1] * y + H[2]) / w, y: (H[3] * x + H[4] * y + H[5]) / w };
+}
+
+function invertH(m) {
+  const [a, b, c, d, e, f, g, h, i] = m;
+  const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
+  const det = a * A + b * B + c * C;
+  if (Math.abs(det) < 1e-12) return null;
+  return [A, -(b * i - c * h), b * f - c * e, B, a * i - c * g, -(a * f - c * d), C, -(a * h - b * g), a * e - b * d].map(v => v / det);
+}
