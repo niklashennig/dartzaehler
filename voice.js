@@ -57,9 +57,32 @@ function parseSpeech(text) {
     let n = /^\d+$/.test(t) ? parseInt(t, 10) : NUMBER_WORDS[t];
     if (n === undefined) continue;
     if (n === 0) { darts.push({ s: 0, m: 0 }); mult = 1; continue; }
-    if ((n >= 1 && n <= 20) || n === 25 || n === 50) push(n, mult);
+    if ((n >= 1 && n <= 20) || n === 25 || n === 50) { push(n, mult); continue; }
+    // Die Diktierfunktion klebt Zahlen oft zusammen: „fünf neun fünf“ wird zu „595“
+    if (/^\d+$/.test(t)) {
+      const parts = splitDigits(t);
+      if (parts) for (const p of parts) p === 0 ? (darts.push({ s: 0, m: 0 }), mult = 1) : push(p, mult);
+    }
   }
   return { darts, undo };
+}
+
+// Teilt eine Ziffernfolge in gültige Felder auf (1-20, 25), mit möglichst wenigen Teilen.
+// „595“ -> 5, 9, 5   „2020“ -> 20, 20   „1919“ -> 19, 19
+function splitDigits(str) {
+  const valid = p => (p[0] !== '0' && ((+p >= 1 && +p <= 20) || +p === 25));
+  const best = Array(str.length + 1).fill(null);
+  best[0] = [];
+  for (let i = 0; i < str.length; i++) {
+    if (!best[i]) continue;
+    for (const len of [1, 2]) {
+      const p = str.slice(i, i + len);
+      if (p.length !== len || !valid(p)) continue;
+      const cand = [...best[i], +p];
+      if (!best[i + len] || cand.length < best[i + len].length) best[i + len] = cand;
+    }
+  }
+  return best[str.length];
 }
 
 // Gibt es Spracherkennung in diesem Browser?
