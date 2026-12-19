@@ -14,7 +14,7 @@ let view = 'home';
 let pendingMult = 1;
 let setupCfg = LS.get('lastCfg', { type: 'x01', start: 501, players: ['Spieler 1'], doubleOut: true, legs: 1 });
 
-const APP_VERSION = 'Version 4 · Spracheingabe';
+const APP_VERSION = 'Version 5 · Spracheingabe';
 const PEER_PREFIX = 'dartzaehler-v1-';
 const ICON = `<svg viewBox="-50 -50 100 100"><circle r="48" fill="#3b302b"/><circle r="40" fill="#efe3cf"/><circle r="30" fill="#d0674a"/><circle r="22" fill="#efe3cf"/><circle r="12" fill="#6f9c7d"/><circle r="5" fill="#d0674a"/></svg>`;
 
@@ -235,45 +235,97 @@ function renderVoice(msg, kind) {
     ${msg ? `<div class="voice-msg ${kind || ''}">${esc(msg)}</div>` : ''}`;
 }
 
-function toggleVoice() {
-  if (listening && rec) { rec.stop(); return; }
-  if (!game || compute(game).winner !== null) return;
+// Safari auf dem iPhone verträgt nur eine Spracherkennung gleichzeitig. Darum gibt es genau
+// eine Instanz, die nach jedem Ergebnis sofort beendet wird. Ein neuer Start wartet, bis die
+// alte Sitzung wirklich zu Ende ist. Bricht Safari trotzdem ab („aborted“), wird einmal neu gestartet.
+let recBusy = false, wantStart = false, session = null;
+const HANG_MSG = 'Kurz hängen geblieben, bitte nochmal auf Sprechen tippen.';
+
+function getRec() {
+  if (rec) return rec;
   rec = new SpeechRec();
   rec.lang = 'de-DE';
   rec.interimResults = true;
   rec.maxAlternatives = 3;
   rec.continuous = false;
-  let handled = false, lastText = '';
-  rec.onstart = () => { listening = true; renderVoice('Sag z. B. „Triple zwanzig, zwanzig, Doppel fünf“'); };
+  rec.onstart = () => {
+    recBusy = true;
+    listening = true;
+    renderVoice('Sag z. B. „Triple zwanzig, zwanzig, Doppel fünf“');
+  };
   rec.onresult = e => {
+    const ses = session;
+    if (!ses || ses.handled) return;
     const res = e.results[e.results.length - 1];
-    lastText = res[0].transcript;
-    if (!res.isFinal) { renderVoice(`„${lastText}“`); return; }
-    handled = true;
+    ses.lastText = res[0].transcript;
+    if (!res.isFinal) { renderVoice(`„${ses.lastText}“`); return; }
+    ses.handled = true;
+    try { rec.stop(); } catch { /* schon beendet */ }
     let best = null;
     for (let i = 0; i < res.length; i++) {
       const p = parseSpeech(res[i].transcript);
       if (p.darts.length || p.undo) { best = p; break; }
     }
-    applyVoice(best, lastText);
+    applyVoice(best, ses.lastText);
   };
   rec.onerror = e => {
-    handled = true;
+    const ses = session;
+    if (!ses || ses.handled) return;
+    if (e.error === 'aborted' && !ses.userStopped && !ses.isRetry) { ses.retry = true; return; }
+    ses.handled = true;
     listening = false;
-    const msg = e.error === 'not-allowed' || e.error === 'service-not-allowed'
-      ? 'Mikrofon nicht erlaubt. Bitte in Safari erlauben und die Diktierfunktion einschalten.'
-      : e.error === 'no-speech' ? 'Nichts gehört, tipp nochmal auf Sprechen.' : 'Spracheingabe fehlgeschlagen (' + e.error + ').';
+    if (e.error === 'aborted' && ses.userStopped) { renderVoice(); return; }
+    let msg;
+    if (e.error === 'aborted' || (ses.isRetry && e.error === 'not-allowed')) msg = HANG_MSG;
+    else if (e.error === 'not-allowed' || e.error === 'service-not-allowed') msg = 'Mikrofon nicht erlaubt. Bitte in Safari erlauben und die Diktierfunktion einschalten.';
+    else if (e.error === 'no-speech') msg = 'Nichts gehört, tipp nochmal auf Sprechen.';
+    else msg = 'Spracheingabe fehlgeschlagen (' + e.error + ').';
     renderVoice(msg, 'err');
   };
   rec.onend = () => {
+    recBusy = false;
     listening = false;
-    if (!handled) {
-      if (lastText) applyVoice(parseSpeech(lastText).darts.length ? parseSpeech(lastText) : null, lastText);
+    const ses = session;
+    if (ses && ses.retry) { ses.retry = false; setTimeout(() => startRec(true), 300); return; }
+    if (wantStart) { wantStart = false; setTimeout(() => startRec(true), 250); return; }
+    if (ses && !ses.handled) {
+      ses.handled = true;
+      const p = ses.lastText ? parseSpeech(ses.lastText) : null;
+      if (ses.lastText) applyVoice(p.darts.length || p.undo ? p : null, ses.lastText);
       else renderVoice('Nichts gehört, tipp nochmal auf Sprechen.', 'err');
-    } else if (!$('#voicebar .voice-msg')) renderVoice();
-    else { const b = $('#voicebar .mic'); if (b) { b.classList.remove('on'); b.querySelector('span').textContent = 'Sprechen'; } }
+      return;
+    }
+    const b = $('#voicebar .mic');
+    if (b) { b.classList.remove('on'); b.querySelector('span').textContent = 'Sprechen'; }
   };
-  try { rec.start(); } catch { renderVoice('Spracheingabe konnte nicht starten.', 'err'); }
+  return rec;
+}
+
+function startRec(isRetry) {
+  session = { handled: false, lastText: '', userStopped: false, isRetry: !!isRetry, retry: false };
+  try {
+    getRec().start();
+  } catch {
+    // Die alte Sitzung läuft noch: beenden und danach neu starten
+    if (isRetry) { renderVoice(HANG_MSG, 'err'); return; }
+    wantStart = true;
+    try { rec.abort(); } catch { /* egal */ }
+  }
+}
+
+function toggleVoice() {
+  if (listening) {
+    if (session) session.userStopped = true;
+    try { rec.stop(); } catch { /* schon beendet */ }
+    return;
+  }
+  if (!game || compute(game).winner !== null) return;
+  if (recBusy) {
+    wantStart = true;
+    try { rec.abort(); } catch { /* egal */ }
+    return;
+  }
+  startRec(false);
 }
 
 function applyVoice(p, raw) {
