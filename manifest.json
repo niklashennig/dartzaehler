@@ -1,0 +1,9 @@
+{
+  "name": "Dartzähler",
+  "short_name": "Dartzähler",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f6efe6",
+  "theme_color": "#f6efe6",
+  "lang": "de"
+}
