@@ -11,7 +11,6 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 let game = LS.get('game', null);           // Spiel auf diesem Gerät (Eingabe)
 let displayGame = LS.get('displayGame', null); // Spiel, das die Anzeige zuletzt bekommen hat
 let view = 'home';
-let inputMode = LS.get('inputMode', 'board');
 let pendingMult = 1;
 let setupCfg = LS.get('lastCfg', { type: 'x01', start: 501, players: ['Spieler 1'], doubleOut: true, legs: 1 });
 
@@ -184,7 +183,6 @@ function renderPlay() {
     <div class="actions">
       <button data-act="undo">↶ Zurück</button>
       <button data-act="miss">Daneben</button>
-      <button data-act="mode" id="modeBtn"></button>
     </div>
     <div id="overlay"></div>`;
   renderInput();
@@ -212,14 +210,6 @@ function addDart(d) {
 
 function renderInput() {
   const el = $('#input');
-  $('#modeBtn').textContent = inputMode === 'board' ? '⌨ Tasten' : '◎ Scheibe';
-  if (inputMode === 'board') {
-    el.innerHTML = `<div class="board-wrap">
-      <svg id="board" viewBox="-200 -200 400 400">${BOARD_SVG}</svg>
-      <div id="loupe" class="loupe"><svg viewBox="0 0 40 40"><use href="#boardg"/></svg><div class="loupe-label"></div></div>
-    </div>`;
-    attachBoard();
-  } else {
     el.innerHTML = `<div class="keypad">
       <div class="mods">
         <button data-act="mult" data-v="2" class="${pendingMult === 2 ? 'on' : ''}">Double</button>
@@ -228,81 +218,6 @@ function renderInput() {
       <div class="nums">${Array.from({ length: 20 }, (_, i) => `<button data-act="num" data-v="${i + 1}">${i + 1}</button>`).join('')}
         <button data-act="num" data-v="25" class="bull">${pendingMult === 2 ? 'Bull' : '25'}</button></div>
     </div>`;
-  }
-}
-
-// ---------- Dartscheibe als Grafik ----------
-const R = { bi: 6.35, bo: 15.9, ti: 99, to: 107, di: 162, do: 170 }; // echte Maße in mm
-
-const BOARD_SVG = (() => {
-  const pol = (r, a) => { const rad = (a - 90) * Math.PI / 180; return [(r * Math.cos(rad)).toFixed(2), (r * Math.sin(rad)).toFixed(2)]; };
-  const ring = (r1, r2, a1, a2) => {
-    const [x1, y1] = pol(r2, a1), [x2, y2] = pol(r2, a2), [x3, y3] = pol(r1, a2), [x4, y4] = pol(r1, a1);
-    return `M${x1} ${y1}A${r2} ${r2} 0 0 1 ${x2} ${y2}L${x3} ${y3}A${r1} ${r1} 0 0 0 ${x4} ${y4}Z`;
-  };
-  let s = `<g id="boardg"><circle r="200" class="b-bg"/><circle r="171.5" class="b-wire"/>`;
-  BOARD_ORDER.forEach((n, i) => {
-    const a1 = i * 18 - 9, a2 = a1 + 18, dark = i % 2 === 0;
-    s += `<path d="${ring(R.bo, R.ti, a1, a2)}" class="${dark ? 'b-dark' : 'b-light'}"/>`;
-    s += `<path d="${ring(R.ti, R.to, a1, a2)}" class="${dark ? 'b-red' : 'b-green'}"/>`;
-    s += `<path d="${ring(R.to, R.di, a1, a2)}" class="${dark ? 'b-dark' : 'b-light'}"/>`;
-    s += `<path d="${ring(R.di, R.do, a1, a2)}" class="${dark ? 'b-red' : 'b-green'}"/>`;
-    const [x, y] = pol(186, i * 18);
-    s += `<text x="${x}" y="${y}" class="b-num">${n}</text>`;
-  });
-  s += `<circle r="${R.bo}" class="b-green"/><circle r="${R.bi}" class="b-red"/></g>`;
-  return s;
-})();
-
-// Welches Feld liegt an dieser Stelle? (Koordinaten in mm vom Mittelpunkt)
-function hitAt(x, y) {
-  const r = Math.hypot(x, y);
-  if (r > 200) return null;
-  if (r > R.do) return { s: 0, m: 0 };
-  if (r <= R.bi) return { s: 25, m: 2 };
-  if (r <= R.bo) return { s: 25, m: 1 };
-  const a = (Math.atan2(x, -y) * 180 / Math.PI + 9 + 360) % 360;
-  const s = BOARD_ORDER[Math.floor(a / 18) % 20];
-  const m = r >= R.di ? 2 : (r >= R.ti && r <= R.to) ? 3 : 1;
-  return { s, m };
-}
-
-function attachBoard() {
-  const svg = $('#board'), loupe = $('#loupe'), wrap = $('.board-wrap');
-  const lsvg = $('svg', loupe), label = $('.loupe-label', loupe);
-  let active = false, current = null;
-  const toSvg = e => {
-    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
-    return { x: p.x, y: p.y };
-  };
-  const track = e => {
-    const p = toSvg(e);
-    current = hitAt(p.x, p.y);
-    const wr = wrap.getBoundingClientRect();
-    const size = loupe.offsetWidth || 130;
-    let top = e.clientY - wr.top - size - 40;
-    if (top < -size / 2) top = e.clientY - wr.top + 40;
-    loupe.style.left = (e.clientX - wr.left - size / 2) + 'px';
-    loupe.style.top = top + 'px';
-    lsvg.setAttribute('viewBox', `${p.x - 22} ${p.y - 22} 44 44`);
-    label.textContent = current ? dartLabel(current) : '';
-  };
-  svg.addEventListener('pointerdown', e => {
-    e.preventDefault();
-    svg.setPointerCapture(e.pointerId);
-    active = true;
-    loupe.classList.add('show');
-    track(e);
-  });
-  svg.addEventListener('pointermove', e => { if (active) track(e); });
-  svg.addEventListener('pointerup', e => {
-    if (!active) return;
-    active = false;
-    loupe.classList.remove('show');
-    track(e);
-    if (current) addDart(current);
-  });
-  svg.addEventListener('pointercancel', () => { active = false; loupe.classList.remove('show'); });
 }
 
 // ================= Anzeige (iPad / MacBook / Fernseher) =================
@@ -514,7 +429,6 @@ const actions = {
   rematch: () => startGame(game.cfg),
   undo: () => { if (game && game.darts.length) { game.darts.pop(); saveGame(); updatePlay(); } },
   miss: () => addDart({ s: 0, m: 0 }),
-  mode: () => { inputMode = inputMode === 'board' ? 'keys' : 'board'; LS.set('inputMode', inputMode); renderInput(); },
   mult: b => { const v = +b.dataset.v; pendingMult = pendingMult === v ? 1 : v; renderInput(); },
   num: b => {
     const s = +b.dataset.v;
