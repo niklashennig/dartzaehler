@@ -14,6 +14,7 @@ let view = 'home';
 let pendingMult = 1;
 let setupCfg = LS.get('lastCfg', { type: 'x01', start: 501, players: ['Spieler 1'], doubleOut: true, legs: 1 });
 
+const APP_VERSION = 'Version 3 · Spracheingabe';
 const PEER_PREFIX = 'dartzaehler-v1-';
 const ICON = `<svg viewBox="-50 -50 100 100"><circle r="48" fill="#3b302b"/><circle r="40" fill="#efe3cf"/><circle r="30" fill="#d0674a"/><circle r="22" fill="#efe3cf"/><circle r="12" fill="#6f9c7d"/><circle r="5" fill="#d0674a"/></svg>`;
 
@@ -122,6 +123,7 @@ function renderHome() {
         <button class="big ${canResume ? '' : 'primary'}" data-act="new">Neues Spiel<small>Auf diesem Gerät eingeben</small></button>
         <button class="big" data-act="display">Als Anzeige nutzen<small>iPad, MacBook oder Fernseher</small></button>
       </div>
+      <p class="version">${APP_VERSION}</p>
       ${net.role === 'join' ? `<p class="conn-note"><span class="dot ${dotClass()}"></span>Anzeige ${esc(net.code)}: ${statusText()}</p>` : ''}
     </div>`;
 }

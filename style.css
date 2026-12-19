@@ -31,6 +31,7 @@ button:active { transform: scale(.97); }
 h1 { font-size: 34px; margin: 14px 0 4px; letter-spacing: -.01em; }
 .sub { color: var(--muted); margin: 0 0 26px; }
 .home-buttons { display: flex; flex-direction: column; gap: 12px; width: 100%; }
+.version { color: var(--muted); font-size: 12px; margin-top: 22px; opacity: .8; }
 .conn-note { color: var(--muted); font-size: 14px; margin-top: 18px; }
 
 .big {
