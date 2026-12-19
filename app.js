@@ -14,7 +14,7 @@ let view = 'home';
 let pendingMult = 1;
 let setupCfg = LS.get('lastCfg', { type: 'x01', start: 501, players: ['Spieler 1'], doubleOut: true, legs: 1 });
 
-const APP_VERSION = 'Version 6 · Spracheingabe';
+const APP_VERSION = 'Version 7 · Zuhören';
 const PEER_PREFIX = 'dartzaehler-v1-';
 const ICON = `<svg viewBox="-50 -50 100 100"><circle r="48" fill="#3b302b"/><circle r="40" fill="#efe3cf"/><circle r="30" fill="#d0674a"/><circle r="22" fill="#efe3cf"/><circle r="12" fill="#6f9c7d"/><circle r="5" fill="#d0674a"/></svg>`;
 
@@ -245,7 +245,8 @@ function voiceBarHtml() {
   return `${SpeechRec ? `<button class="mic" id="micbtn" data-act="voice">${MIC}<span>Sprechen</span></button>` : ''}
     <input id="dictate" class="dictate" placeholder="Oder diktieren/tippen: z. B. T20 20 D5" enterkeyhint="done"
       autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
-    <div id="voicemsg" class="voice-msg" hidden></div>`;
+    <div id="voicemsg" class="voice-msg" hidden></div>
+    ${SpeechRec ? `<button class="auto-toggle ${autoListen ? 'on' : ''}" id="autobtn" data-act="autolisten">${autoListen ? 'Dauerzuhören an (Experiment)' : 'Dauerzuhören aus (Experiment)'}</button>` : ''}`;
 }
 
 // Safari auf dem iPhone verträgt nur eine Spracherkennung gleichzeitig. Darum bekommt jede
@@ -314,6 +315,7 @@ function toggleVoice() {
     releaseRec(r);
     let msg;
     if (e.error === 'aborted') msg = ses.userStopped ? '' : HANG_MSG;
+    else if ((e.error === 'not-allowed' || e.error === 'service-not-allowed') && autoStartAttempt) msg = 'Safari erlaubt den automatischen Start nicht. Das Experiment klappt auf diesem iPhone leider nicht, tipp auf Sprechen.';
     else if (e.error === 'not-allowed' || e.error === 'service-not-allowed') msg = 'Mikrofon nicht erlaubt. Bitte in Safari erlauben und die Diktierfunktion einschalten.';
     else if (e.error === 'no-speech') msg = 'Nichts gehört, tipp nochmal auf Sprechen.';
     else msg = 'Spracheingabe fehlgeschlagen (' + e.error + ').';
@@ -346,7 +348,8 @@ function submitDictation() {
 }
 
 function applyVoice(p, raw) {
-  if (!p) { renderVoice(`Nicht verstanden: „${raw}“`, 'err'); return; }
+  if (!p) { const m = `Nicht verstanden: „${raw}“`; renderVoice(m, 'err'); return { msg: m, ok: false }; }
+  if (!game) return { msg: 'Auf dem iPhone läuft kein Spiel', ok: false };
   for (let i = 0; i < p.undo; i++) actions.undo();
   const startPlayer = compute(game).current;
   const added = [];
@@ -360,7 +363,84 @@ function applyVoice(p, raw) {
   let msg = added.length ? 'Eingetragen: ' + added.join(' · ') : 'Zurückgenommen';
   if (skipped > 0) msg += ` (${skipped} zu viel, ignoriert)`;
   renderVoice(msg, 'ok');
+  if (added.length) afterVoiceEntry();
+  return { msg, ok: true };
 }
+
+// ================= Anzeige hört zu (Chrome auf dem MacBook) =================
+// Chrome darf dauerhaft zuhören. Erkannte Würfe gehen ans iPhone, das sie einträgt.
+let dispListen = false, dispRec = null;
+const dispVoice = { msg: '', kind: '' };
+
+function setDispVoice(msg, kind) {
+  dispVoice.msg = msg; dispVoice.kind = kind || '';
+  const el = $('#dispvoice');
+  if (el) { el.textContent = msg; el.className = 'disp-voice ' + dispVoice.kind; }
+  else if (view === 'display') updateDisplay();
+}
+
+function toggleDisplayListen() {
+  dispListen = !dispListen;
+  if (dispListen) { setDispVoice('', ''); startDisplayRec(); }
+  else { const r = dispRec; dispRec = null; try { r && r.abort(); } catch { /* egal */ } dispVoice.msg = ''; }
+  updateDisplay();
+}
+
+function startDisplayRec() {
+  if (!dispListen || !SpeechRec || view !== 'display') return;
+  const r = dispRec = new SpeechRec();
+  r.lang = 'de-DE';
+  r.continuous = true;
+  r.interimResults = true;
+  r.maxAlternatives = 3;
+  r.onresult = e => {
+    if (dispRec !== r) return;
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const res = e.results[i], text = res[0].transcript;
+      if (!res.isFinal) { setDispVoice(`„${text.trim()}“`, ''); continue; }
+      let best = null;
+      for (let k = 0; k < res.length; k++) {
+        const p = parseSpeech(res[k].transcript);
+        if (p.darts.length || p.undo) { best = p; break; }
+      }
+      if (!best) { setDispVoice(`Nicht verstanden: „${text.trim()}“`, 'err'); continue; }
+      if (!net.conns.length) { setDispVoice('Kein iPhone verbunden, nichts eingetragen.', 'err'); continue; }
+      net.send({ type: 'voice', darts: best.darts, undo: best.undo, text });
+      setDispVoice(`„${text.trim()}“ … wird eingetragen`, '');
+    }
+  };
+  r.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      dispListen = false; dispRec = null;
+      setDispVoice('Mikrofon nicht erlaubt. Bitte oben in der Adresszeile freigeben, am besten in Chrome.', 'err');
+      updateDisplay();
+    }
+  };
+  // Chrome beendet die Erkennung nach einer Weile von selbst: dann sofort neu starten
+  r.onend = () => { if (dispListen && dispRec === r) setTimeout(startDisplayRec, 250); };
+  try { r.start(); } catch { /* läuft schon */ }
+}
+
+// ================= iPhone-Experiment: Dauerzuhören =================
+// Safari liefert nach der ersten Ansage nichts mehr. Darum lädt sich die Seite nach jeder
+// Ansage neu und versucht, das Zuhören automatisch wieder zu starten.
+let autoListen = LS.get('autoListen', false);
+let remoteVoice = false;
+let autoStartAttempt = false; // true, wenn das Zuhören nach dem Neuladen ohne Tippen gestartet wurde // true, wenn die Ansage von der Anzeige kam
+
+function afterVoiceEntry() {
+  if (!autoListen || remoteVoice || !LS.get('autoLoop', false)) return;
+  setTimeout(() => location.reload(), 900);
+}
+
+function toggleAutoListen() {
+  autoListen = !autoListen;
+  LS.set('autoListen', autoListen);
+  if (!autoListen) LS.set('autoLoop', false);
+  const el = $('#autobtn');
+  if (el) { el.classList.toggle('on', autoListen); el.textContent = autoListen ? 'Dauerzuhören an (Experiment)' : 'Dauerzuhören aus (Experiment)'; }
+}
+
 
 // ================= Anzeige (iPad / MacBook / Fernseher) =================
 
@@ -407,10 +487,12 @@ function updateDisplay() {
     <header class="disp-head">
       <div class="disp-title">${esc(gameTitle(g.cfg))}${g.cfg.legs > 1 ? ` · Leg ${st.leg}` : ''}</div>
       <div class="disp-conn"><span class="dot ${dotClass()}"></span>${statusText()} · Code <b>${esc(net.code)}</b>
+        ${SpeechRec ? `<button class="ghost small listen ${dispListen ? 'on' : ''}" data-act="displisten">${dispListen ? '● Hört zu' : 'Zuhören'}</button>` : ''}
         <button class="ghost small" data-act="dispqr">QR</button><button class="ghost small" data-act="home">✕</button></div>
     </header>
     <main class="disp-main">${scoreboardHtml(g, st)}</main>
     <footer class="disp-turn turnbar">${turnHtml(g, st)}</footer>
+    ${dispListen || dispVoice.msg ? `<div id="dispvoice" class="disp-voice ${dispVoice.kind}">${esc(dispVoice.msg || 'Sag nach dem Wurf z. B. „Triple zwanzig, zwanzig, Doppel fünf“')}</div>` : ''}
     ${winnerHtml(g, st, false)}
     ${showDispQr ? `<div class="overlay" data-act="dispqr"><div class="modal"><div class="qr">${qrSvg(joinUrl())}</div><div class="code">${esc(net.code)}</div></div></div>` : ''}`;
 }
@@ -485,6 +567,8 @@ const net = {
     c.on('error', () => {});
   },
 
+  send(msg) { for (const c of this.conns) if (c.open) c.send(msg); },
+
   broadcast() {
     if (this.role !== 'join') return;
     for (const c of this.conns) if (c.open) c.send({ type: 'state', game });
@@ -507,7 +591,16 @@ function randomCode() {
 }
 
 function onNetData(msg) {
-  if (net.role === 'host' && msg && msg.type === 'state' && msg.game) {
+  if (!msg) return;
+  if (net.role === 'join' && msg.type === 'voice') {
+    remoteVoice = true;
+    const res = applyVoice(msg.darts.length || msg.undo ? { darts: msg.darts, undo: msg.undo } : null, msg.text);
+    remoteVoice = false;
+    net.send({ type: 'voiceResult', msg: res.msg, ok: res.ok });
+    return;
+  }
+  if (net.role === 'host' && msg.type === 'voiceResult') { setDispVoice(msg.msg, msg.ok ? 'ok' : 'err'); return; }
+  if (net.role === 'host' && msg.type === 'state' && msg.game) {
     displayGame = msg.game;
     LS.set('displayGame', displayGame);
     updateDisplay();
@@ -558,7 +651,12 @@ function setBodyMode() { document.body.classList.toggle('dark', view === 'displa
 
 // ================= Klicks =================
 const actions = {
-  home: () => { if (view === 'display') net.stop(); showDispQr = false; renderHome(); },
+  home: () => {
+    if (view === 'display') { net.stop(); if (dispListen) toggleDisplayListen(); }
+    LS.set('autoLoop', false);
+    showDispQr = false;
+    renderHome();
+  },
   resume: renderPlay,
   new: renderSetup,
   display: renderDisplay,
@@ -571,7 +669,9 @@ const actions = {
   rematch: () => startGame(game.cfg),
   undo: () => { if (game && game.darts.length) { game.darts.pop(); saveGame(); updatePlay(); } },
   miss: () => addDart({ s: 0, m: 0 }),
-  voice: toggleVoice,
+  voice: () => { autoStartAttempt = false; if (autoListen) LS.set('autoLoop', !listening); toggleVoice(); },
+  displisten: toggleDisplayListen,
+  autolisten: toggleAutoListen,
   mult: b => { const v = +b.dataset.v; pendingMult = pendingMult === v ? 1 : v; renderInput(); },
   num: b => {
     const s = +b.dataset.v;
@@ -619,6 +719,18 @@ app.addEventListener('keydown', e => {
     return;
   } else if (LS.get('joinCode', null)) {
     net.join(LS.get('joinCode', null)); // zuletzt benutzte Anzeige automatisch wieder verbinden
+  }
+  if (autoListen && LS.get('autoLoop', false) && game && compute(game).winner === null) {
+    renderPlay();
+    setTimeout(() => {
+      autoStartAttempt = true;
+      toggleVoice();
+      // Kommt Safari nicht in Gang, hat es den Start ohne Tippen verweigert
+      setTimeout(() => {
+        if (!listening && !$('#voicemsg').textContent) renderVoice('Safari erlaubt den automatischen Start nicht. Tipp auf Sprechen.', 'err');
+      }, 2500);
+    }, 400);
+    return;
   }
   renderHome();
 })();
